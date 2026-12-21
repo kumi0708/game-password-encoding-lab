@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>復活の呪文ラボ — 符号化と誤り検出（CRC）を体験しよう</title>
+<meta name="description" content="冒険の記録を20文字の「復活の呪文」に符号化し、CRCで入力ミスを見つける仕組みを、ドット絵で体験できる学習用Webアプリ。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1423'/><rect x='3' y='3' width='10' height='10' fill='%23ffd23f'/><rect x='5' y='5' width='6' height='6' fill='%23e23d3d'/></svg>">
+</head>
+<body>
+<!-- ===== ヘッダー ===== -->
+<header class="banner">
+  <div class="banner-inner">
+    <span class="banner-icon" data-sprite="book" data-scale="3"></span>
+    <span class="banner-tag" data-i18n="tag">数学とゲーム</span>
+    <h1 class="banner-title"><span data-i18n="title">復活の呪文ラボ</span><small data-i18n="subtitle">符号化と誤り検出（CRC）</small></h1>
+    <span class="banner-mascot" data-sprite="paribo" data-scale="3"></span>
+    <div class="banner-tools">
+      <button id="btnLang" class="pill" type="button">English</button>
+      <button id="btnSound" class="pill" type="button" aria-pressed="true">♪ ON</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ===== イントロ ===== -->
+  <section class="intro">
+    <div class="intro-scene">
+      <canvas id="sceneBg" class="scene-bg" aria-hidden="true"></canvas>
+      <span data-sprite="tree" data-scale="3"></span>
+      <span data-sprite="tree" data-scale="3"></span>
+      <span id="castleSlot" class="castle-slot"></span>
+      <span data-sprite="hero" data-scale="4" class="walk"></span>
+      <span data-sprite="tree" data-scale="3"></span>
+    </div>
+    <div class="rpg-window intro-text">
+      <p id="introText" data-i18n-html="intro">むかしむかし、ゲームのつづきを遊ぶには<b>紙とえんぴつ</b>が必要でした。<br>セーブ機能のないカートリッジは、冒険の記録を<b>短い文字列＝「復活の呪文」</b>に変えて画面に表示しました。<br>この実験室では、その仕組み ― <b>符号化</b> と <b>CRC（巡回冗長検査）</b> ― を自分の手で動かして確かめられます。▼</p>
+    </div>
+    <nav class="toc">
+      <a href="#stage1"><b>1</b><span data-i18n="toc1">符号化</span></a>
+      <a href="#stage2"><b>2</b><span data-i18n="toc2">CRC演算</span></a>
+      <a href="#stage3"><b>3</b><span data-i18n="toc3">入力と検査</span></a>
+      <a href="#stage4"><b>4</b><span data-i18n="toc4">誤り検出実験</span></a>
+      <a href="#stage5"><b>5</b><span data-i18n="toc5">現代のCRC</span></a>
+    </nav>
+  </section>
+
+  <!-- ===== ① 符号化 ===== -->
+  <section id="stage1" class="stage">
+    <h2 class="ribbon"><b>1</b><span data-i18n="s1title">冒険の記録を、20文字に符号化する</span></h2>
+    <div class="panel">
+      <div class="grid-2">
+        <!-- 冒険データの編集 -->
+        <div class="status-col">
+          <div class="hero-card">
+            <span data-sprite="heroSword" data-scale="5"></span>
+            <div class="lv-badge">Lv <span id="lvView">1</span></div>
+          </div>
+          <div class="rpg-window status-editor">
+            <div class="row">
+              <label for="fName" data-i18n="fName">なまえ</label>
+              <input id="fName" autocomplete="off" spellcheck="false">
+              <button id="btnRandName" class="mini" type="button" title="random">🎲</button>
+            </div>
+            <div class="hint" data-i18n="nameHint">※ 64文字表にある ひらがな4文字まで</div>
+            <div class="row">
+              <label for="fExp" data-i18n="fExp">けいけんち</label>
+              <input id="fExp" type="number" min="0" max="65535">
+            </div>
+            <input id="fExpR" class="slider" type="range" min="0" max="65535" aria-label="exp">
+            <div class="row">
+              <label for="fGold" data-i18n="fGold">ゴールド</label>
+              <input id="fGold" type="number" min="0" max="65535">
+            </div>
+            <input id="fGoldR" class="slider" type="range" min="0" max="65535" aria-label="gold">
+            <div class="row"><label for="fWeapon" data-i18n="fWeapon">ぶき</label><select id="fWeapon"></select></div>
+            <div class="row"><label for="fArmor" data-i18n="fArmor">よろい</label><select id="fArmor"></select></div>
+            <div class="row"><label for="fShield" data-i18n="fShield">たて</label><select id="fShield"></select></div>
+            <div class="sub" data-i18n="fItems">どうぐぶくろ（6わく × 4ビット）</div>
+            <div id="itemSlots" class="item-slots"></div>
+            <div class="row">
+              <label for="fHerbs" data-i18n="fHerbs">かいふくのみ</label>
+              <input id="fHerbs" type="number" min="0" max="15">
+              <label for="fKeys" data-i18n="fKeys">かぎ</label>
+              <input id="fKeys" type="number" min="0" max="15">
+            </div>
+            <div class="sub" data-i18n="fFlags">ぼうけんフラグ（12ビット）</div>
+            <div id="flagList" class="flag-list"></div>
+            <div class="row">
+              <label for="fSalt" data-i18n="fSalt">ゆらぎ</label>
+              <input id="fSalt" type="number" min="0" max="15">
+              <button id="btnSalt" class="mini" type="button" title="random">🎲</button>
+            </div>
+            <div class="hint" data-i18n="saltHint">※ 同じ冒険でも違う呪文になるための4ビット</div>
+          </div>
+        </div>
+
+        <!-- 符号化パイプライン -->
+        <div class="pipe-col">
+          <div class="flow">
+            <div class="flow-box"><b data-i18n="flowA">数値・状態を二進数に</b><small data-i18n="flowA2">ビット列にする</small></div>
+            <div class="flow-arrow">➜</div>
+            <div class="flow-box"><b data-i18n="flowB">64種類の文字</b><small>2<sup>6</sup> = 64 → 6 bit</small></div>
+            <div class="flow-arrow">➜</div>
+            <div class="flow-box gold"><b>20 × 6 = 120 bit</b><small data-i18n="flowC">= 15 バイト</small></div>
+          </div>
+
+          <h3 class="mini-title" data-i18n="layoutTitle">ビットの設計図（112ビット＋検査値8ビット）</h3>
+          <div id="layoutBar" class="layout-bar"></div>
+          <div id="layoutLegend" class="legend"></div>
+
+          <h3 class="mini-title" data-i18n="gridTitle">120ビットを6ビットずつ区切って文字にする</h3>
+          <div id="bitGrid" class="bit-grid"></div>
+          <div class="grid-note" data-i18n-html="gridNote">上から <b>ビット6個</b> → <b>番号(0〜63)</b> → <b>攪拌後の番号</b> → <b>文字</b>。攪拌は「前の文字の番号を足し込む」ことで、1か所の変化を後ろ全体に広げます。</div>
+
+          <div class="spell-scroll">
+            <span class="scroll-label" data-i18n="spellLabel">ふっかつのじゅもん</span>
+            <div id="spellOut" class="spell-text"></div>
+            <div class="spell-actions">
+              <button id="btnCopy" class="btn" type="button" data-i18n="copy">📋 コピー</button>
+              <button id="btnTry" class="btn btn-gold" type="button" data-i18n="tryIt">③ で となえてみる ▶</button>
+            </div>
+          </div>
+      <details open class="charset-box">
+        <summary data-i18n="charsetTitle">64文字の表（2⁶ = 64 なので、1文字でちょうど6ビット）</summary>
+        <div id="charTable" class="char-table"></div>
+      </details>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== ② CRC ===== -->
+  <section id="stage2" class="stage">
+    <h2 class="ribbon"><b>2</b><span data-i18n="s2title">誤りを見つけるための演算（CRC-16）</span></h2>
+    <div class="panel">
+      <p class="lead" data-i18n-html="s2lead">呪文には冒険データ（112ビット）だけでなく、入力ミスを見つけるための<b>検査値</b>も入っています。データを<b>2を法とする多項式</b>とみなして<b>生成多項式で割った「余り」</b>を計算するのが CRC です。割り算は <b>シフト</b> と <b>XOR（排他的論理和）</b> だけでできるので、8ビットCPUでも高速に計算できます。</p>
+
+      <div class="poly-row">
+        <div class="poly-card">
+          <div class="poly-label" data-i18n="polyLabel">生成多項式（CRC-16/CCITT）</div>
+          <div class="poly">x<sup>16</sup> + x<sup>12</sup> + x<sup>5</sup> + 1</div>
+          <div class="poly-bin"><span class="on">1</span> 000<span class="on">1</span> 0000 00<span class="on">1</span>0 000<span class="on">1</span> = 0x1021 <small>(+x<sup>16</sup>)</small></div>
+        </div>
+        <div class="xor-card">
+          <div class="poly-label">XOR ⊕</div>
+          <table class="xor-table">
+            <tr><th>⊕</th><th>0</th><th>1</th></tr>
+            <tr><th>0</th><td>0</td><td class="hl">1</td></tr>
+            <tr><th>1</th><td class="hl">1</td><td>0</td></tr>
+          </table>
+          <small data-i18n="xorNote">同じなら0、違えば1。繰り上がりのない足し算＝引き算</small>
+        </div>
+      </div>
+
+      <h3 class="mini-title" data-i18n="lfsrTitle">シフトレジスタ回路（1ビットずつ流し込む）</h3>
+      <div class="lfsr-wrap">
+        <div class="lfsr-input">
+          <div class="lfsr-cap" data-i18n="inputQueue">入力データ（112ビット）</div>
+          <div id="inQueue" class="in-queue"></div>
+        </div>
+        <div id="lfsr" class="lfsr"></div>
+        <div id="lfsrInfo" class="lfsr-info"></div>
+      </div>
+      <div class="controls">
+        <button id="crcReset" class="btn" type="button">⏮ <span data-i18n="cReset">最初から</span></button>
+        <button id="crcStep" class="btn" type="button">▶ <span data-i18n="cStep">1ビット</span></button>
+        <button id="crcByte" class="btn" type="button">⏩ <span data-i18n="cByte">8ビット</span></button>
+        <button id="crcPlay" class="btn btn-gold" type="button">▶▶ <span data-i18n="cPlay">自動</span></button>
+        <button id="crcEnd" class="btn" type="button">⏭ <span data-i18n="cEnd">最後まで</span></button>
+        <label class="speed"><span data-i18n="speed">速さ</span> <input id="crcSpeed" type="range" min="1" max="60" value="12"></label>
+      </div>
+      <div id="crcLog" class="crc-log"></div>
+
+      <div class="crc-result">
+        <div class="flow-box"><b data-i18n="advData">冒険データ</b><small>112 bit</small></div>
+        <div class="flow-arrow">➜</div>
+        <div class="flow-box"><b>CRC-16</b><small id="crcHex">0x----</small></div>
+        <div class="flow-arrow">➜</div>
+        <div class="flow-box gold"><b data-i18n="low8">下位8ビットを検査値に</b><div id="crcBits" class="crc-bits"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ③ 入力と検査 ===== -->
+  <section id="stage3" class="stage">
+    <h2 class="ribbon"><b>3</b><span data-i18n="s3title">呪文の入力から検査までの流れ</span></h2>
+    <div class="panel">
+      <div class="grid-2 input-grid">
+        <div>
+          <div class="rpg-window entry">
+            <p class="entry-title" data-i18n="entryTitle">ふっかつのじゅもんを いれてください</p>
+            <div id="slots" class="slots" tabindex="0" aria-label="spell slots"></div>
+            <div id="kana" class="kana-pad"></div>
+            <div class="pad-actions">
+              <button id="kBack" class="kbtn wide" type="button" data-i18n="kBack">もどる</button>
+              <button id="kClear" class="kbtn wide" type="button" data-i18n="kClear">けす</button>
+              <button id="kDone" class="kbtn wide gold" type="button" data-i18n="kDone">おわり</button>
+            </div>
+          </div>
+          <div class="quick">
+            <input id="pasteBox" placeholder="ここに貼り付けてもOK（カタカナ・空白も可）" data-i18n-ph="pastePh" autocomplete="off">
+            <div class="quick-btns">
+              <button id="qMine" class="btn" type="button" data-i18n="qMine">①の呪文を入れる</button>
+              <button id="qTypo" class="btn" type="button" data-i18n="qTypo">1文字まちがえる</button>
+              <button id="qSwap" class="btn" type="button" data-i18n="qSwap">となりを入れかえる</button>
+              <button id="qRandom" class="btn" type="button" data-i18n="qRandom">デタラメに入れる</button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="check-flow">
+            <div class="cf-step"><span class="cf-no">1</span><div><b data-i18n="cf1">文字 → 番号</b><div id="cfIdx" class="cf-val mono"></div></div></div>
+            <div class="cf-step"><span class="cf-no">2</span><div><b data-i18n="cf2">攪拌をもどす</b><div id="cfRaw" class="cf-val mono"></div></div></div>
+            <div class="cf-step"><span class="cf-no">3</span><div><b data-i18n="cf3">120ビットにもどす（データ112＋検査値8）</b><div id="cfBits" class="cf-val bits"></div></div></div>
+            <div class="cf-step"><span class="cf-no">4</span><div><b data-i18n="cf4">同じ演算で検査値を再計算（CRC-16）</b><div id="cfCrc" class="cf-val mono"></div></div></div>
+            <div class="cf-step"><span class="cf-no">5</span><div><b data-i18n="cf5">検査値の比較</b><div id="cfCmp" class="cmp"></div></div></div>
+          </div>
+          <div id="verdict" class="verdict"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ④ 誤り検出実験 ===== -->
+  <section id="stage4" class="stage">
+    <h2 class="ribbon"><b>4</b><span data-i18n="s4title">実験：どのくらい入力ミスを見つけられる？</span></h2>
+    <div class="panel">
+      <p class="lead" data-i18n-html="s4lead">①の呪文に、わざと入力ミスを入れて何千回も「となえて」みます。検査値は8ビットなので、デタラメな入力が偶然合格する確率は理論上 <b>1/256 ≒ 0.39%</b>。人間がやりがちな「1文字まちがい」「となりの入れかえ」はどうでしょう？</p>
+      <div class="controls">
+        <label class="speed"><span data-i18n="trials">試行回数</span>
+          <select id="expN"><option>1000</option><option selected>5000</option><option>20000</option></select>
+        </label>
+        <button id="expRun" class="btn btn-gold" type="button" data-i18n="expRun">実験スタート！</button>
+      </div>
+      <div id="expChart" class="exp-chart"></div>
+      <p class="hint" id="expNote"></p>
+    </div>
+  </section>
+
+  <!-- ===== ⑤ 現代のCRC ===== -->
+  <section id="stage5" class="stage">
+    <h2 class="ribbon"><b>5</b><span data-i18n="s5title">現在の情報技術にも！（CRC-32）</span></h2>
+    <div class="panel">
+      <p class="lead" data-i18n-html="s5lead">「誤りを見つける仕組み」は、いまも通信やファイル保存で使われています。下のメッセージを書きかえると、<b>本物の形式</b>で CRC-32 が計算されます。</p>
+      <div class="row msg-row">
+        <label for="msg" data-i18n="msgLabel">メッセージ</label>
+        <input id="msg" value="ふっかつのじゅもん" autocomplete="off">
+      </div>
+      <div class="cards-3">
+        <div class="tech-card">
+          <div class="tech-head"><span class="tech-ico">📡</span><b data-i18n="ethTitle">Ethernet（通信）</b></div>
+          <p data-i18n="ethDesc">フレームの最後に CRC-32（FCS）を付けて送信。受信側で再計算し、合わなければ破棄します。</p>
+          <div id="ethDump" class="hexdump"></div>
+          <div class="crc-pill">FCS = <span id="ethCrc"></span></div>
+        </div>
+        <div class="tech-card">
+          <div class="tech-head"><span class="tech-ico">🖼</span><b data-i18n="pngTitle">PNG 画像</b></div>
+          <p data-i18n="pngDesc">PNG はチャンク（ブロック）ごとに CRC-32 を持ちます。下はこのページで実際に作った主人公のPNGです。</p>
+          <div class="png-row">
+            <img id="pngImg" alt="hero png" width="64" height="64">
+            <button id="pngBreak" class="btn" type="button" data-i18n="pngBreak">1バイト壊す</button>
+            <button id="pngFix" class="btn" type="button" data-i18n="pngFix">直す</button>
+          </div>
+          <table id="pngChunks" class="chunk-table"></table>
+        </div>
+        <div class="tech-card">
+          <div class="tech-head"><span class="tech-ico">📦</span><b data-i18n="zipTitle">ZIP ファイル</b></div>
+          <p data-i18n="zipDesc">ZIP は中のファイルごとに CRC-32 を記録し、展開時に整合性を確認します。本物のZIPをダウンロードして確かめられます。</p>
+          <div id="zipDump" class="hexdump"></div>
+          <div class="crc-pill">CRC-32 = <span id="zipCrc"></span></div>
+          <a id="zipLink" class="btn btn-gold dl" download="spell.zip" data-i18n="zipDl">⬇ spell.zip をダウンロード</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="finale">
+    <span data-sprite="chest" data-scale="4"></span>
+    <p data-i18n="finale">ゲームの復活の呪文から、現代のデータ通信・保存へ。同じ誤り検出の考え方！</p>
+    <span data-sprite="tree" data-scale="3"></span><span data-sprite="tree" data-scale="3"></span>
+  </div>
+</main>
+
+<footer class="foot">
+  <p data-i18n="foot">オリジナルの学習用プロジェクトです。登場するキャラクター・アイテム・ドット絵・効果音はすべてこのプロジェクトのために作ったものです。</p>
+  <p><a href="https://github.com/kumi0708/game-password-encoding-lab">GitHub</a> · MIT License</p>
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
